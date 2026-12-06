@@ -1,3 +1,78 @@
+0.15.2.9 – 2026-10-05
+- Fixed potential DLL conflicts on Windows by restricting the DLL search path before initializing ImageMagick
+- Various Bugfixes
+
+0.15.2.8 – 2026-09-07
+- Added Georgian translation
+- Various Bugfixes
+
+0.15.2.7 – 2026-07-20
+- Fixed AOM encoder error during AVIF conversions
+- Various Bugfixes
+
+0.15.2.6 – 2026-07-07
+- Updated French translation
+- Various Bugfixes
+
+0.15.2.5 – 2026-06-01
+- Added visual feedback for folder imports
+- Added Korean translation
+- Updated Chinese translation
+- Updated Italian translation
+- Various Bugfixes
+
+0.15.2.4 – 2026-05-20
+- Added autoscroll to the conversion dialog
+- Fixed grammar in prompt for creating an output directory
+- Various Bugfixes
+
+0.15.2.3 – 2026-04-13
+- Fixed quality issue with AVIF files
+- Various Bugfixes
+
+0.15.2.2 – 2026-03-22
+- Fixed a potential bug with the settings directory
+- Updated Chinese translation
+- Various Bugfixes
+
+0.15.2.1 – 2026-03-01
+- Fixed problem with MacPorts build
+- Updated French translation
+- Various Bugfixes
+
+0.15.2.0 – 2026-02-24
+- Fixed conversion and resolution issues with certain formats
+- Fixed a potential issue with file paths
+- Corrected a typo in the main window
+- Updated Italian translation
+- Various Bugfixes
+
+0.15.1.3 – 2025-12-01
+- Added a detailed instruction tooltip for the "Maintain aspect ratio" feature
+- Updated Turkish translation
+- Updated Italian translation
+- Various Bugfixes
+
+0.15.1.2 – 2025-11-21
+- Fixed a bug with the scaling spinbox not handling the value 0 correctly
+- Updated French translation
+- Various Bugfixes
+
+0.15.1.1 – 2025-11-16
+- Fixed scale spinbox resetting when images in the list are manually removed
+- Added automatic focus to the Close button in the status dialog when the conversion is completed
+- Various Bugfixes
+
+0.15.1.0 – 2025-10-17
+- Added support for the HIF format (read/write) when HEIC is available in ImageMagick, and for the JFIF format (write only)
+- Improved the user experience of the update dialog
+- Updated Italian translation
+- Various Bugfixes
+
+0.15.0.3 – 2025-09-11
+- Fixed crashes with images containing inconsistent or corrupted metadata
+- Various bug fixes
+
 0.15.0.2 – 2025-07-15
 - Updated Chinese translation
 - Updated French translation

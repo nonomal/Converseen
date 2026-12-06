@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -27,6 +27,11 @@
 #include <QCommandLineParser>
 #include <QWidget>
 #include <QStyleFactory>
+
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
+
 #include <Magick++.h>
 
 #include "mainwindowimpl.h"
@@ -39,8 +44,38 @@
 #include "translator.h"
 #include "globals.h"
 
+#if defined(Q_OS_WIN)
+namespace
+{
+
+void restrictDllSearchPath()
+{
+    HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+
+    if (kernel32 == nullptr)
+        return;
+
+    using SetDefaultDllDirectoriesFunction = BOOL (WINAPI *)(DWORD);
+
+    auto setDefaultDllDirectories =
+        reinterpret_cast<SetDefaultDllDirectoriesFunction>(
+            GetProcAddress(kernel32, "SetDefaultDllDirectories")
+        );
+
+    if (setDefaultDllDirectories != nullptr) {
+        setDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    }
+}
+
+}
+#endif
+
 int main(int argc, char ** argv)
 {
+#if defined(Q_OS_WIN)
+    restrictDllSearchPath();
+#endif
+
 	InitializeMagick(*argv);
 
     QCoreApplication::setApplicationName("Converseen");
@@ -79,7 +114,7 @@ int main(int argc, char ** argv)
 #if defined(Q_OS_OSX)
     QString appDirPath = QApplication::applicationDirPath();
 
-    QDir gs_dir(appDirPath + "/../Resources/ghostscript/gs");
+    QDir gs_dir(appDirPath + "/../Resources/ghostscript");
     QString gs_path = gs_dir.absolutePath();
 
     QString magick_configure_path = appDirPath + "/../Resources/ImageMagick-7";

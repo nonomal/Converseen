@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -35,7 +35,9 @@ public:
 private:
     void setLanguage();
     void setOverwriteMode();
+#ifndef DISABLE_CHECK_UPDATES
     void setAutoUpdates();
+#endif
     void setTheme();
     void loadSettings();
     void populateStyles();

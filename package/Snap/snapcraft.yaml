@@ -1,5 +1,5 @@
 name: converseen
-version: '0.15.0.2'
+version: '0.15.2.9'
 summary: Converseen - A Batch Image Converter, Resizer and Processor for your Pictures!
 description: |
   Converseen is a free and cross-platform batch image processor that allows you to convert, resize, rotate, and flip an infinite number of images with a mouse click. Converseen is also able to transform an entire PDF file into a group of images with the characteristics you prefer: you can choose one of the 100+ formats, set the size, resolution, and the filename.
@@ -7,6 +7,12 @@ description: |
 
   Project's Website: https://converseen.fasterland.net/
   GitHub Page: https://github.com/Faster3ck/Converseen
+title: Converseen
+contact: https://converseen.fasterland.net/contact-me/
+website: https://converseen.fasterland.net/
+source-code: https://github.com/Faster3ck/Converseen
+issues: https://github.com/Faster3ck/Converseen/issues
+donation: https://converseen.fasterland.net/donate/
 
 grade: stable
 confinement: strict
@@ -20,8 +26,9 @@ apps:
     common-id: net.fasterland.converseen
     command: usr/bin/converseen
     environment:
+      LD_LIBRARY_PATH: $SNAP/usr/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
       # Set heif plugins path
-      LIBHEIF_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/libheif/plugins
+      LIBHEIF_PLUGIN_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libheif/plugins
       # Set Ghostscript env
       GS_VERSION: "10.02.1"
       GS_LIB: $SNAP/usr/share/ghostscript/${GS_VERSION}/Resource/Init
@@ -40,6 +47,7 @@ apps:
       - desktop-legacy
       - wayland
       - unity7
+      - removable-media
 
 # Converseen Main Program
 parts:
@@ -51,39 +59,58 @@ parts:
     cmake-parameters:
       - -DCMAKE_INSTALL_PREFIX=/usr
       - -DCMAKE_BUILD_TYPE=Release
-      - -DQT_MAJOR_VERSION=6
-      - -DBUILD_WITH_QT6=ON
       - -DBUILD_TESTING=OFF
-      - -DCMAKE_INSTALL_SYSCONFDIR=/etc
-      - -DCMAKE_INSTALL_LOCALSTATEDIR=/var
-      - -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON
-      - -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF
-      - -DCMAKE_FIND_PACKAGE_NO_PACKAGE_REGISTRY=ON
-      - -DCMAKE_INSTALL_RUNSTATEDIR=/run
-      - -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON
-      - -DCMAKE_VERBOSE_MAKEFILE=ON
       - -DCMAKE_INSTALL_LIBDIR=lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
-      - --log-level=STATUS
-      - -DCMAKE_LIBRARY_PATH=lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+      - -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON
       - -DUSE_QT6=yes
-    build-environment: &build-environment
-      - LD_LIBRARY_PATH: >
-         "/snap/mesa-2404/current/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$CRAFT_STAGE/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:/snap/kde-qt6-core24-sdk/current/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libproxy:$LD_LIBRARY_PATH"
+    build-packages:
+      - libxkbcommon-dev
+      - libproxy-dev
+    stage-packages:
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libxcb-shape0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-render-util0
+      - libxcb-xinerama0
+    build-environment:
+      - CMAKE_PREFIX_PATH: >
+          /snap/kf6-core24-sdk/current/usr
     prime:
-      - -usr/lib/*/cmake/*
-      - -usr/include/*
-      - -usr/share/ECM/*
-      - -usr/share/man/*
-      - -usr/bin/X11
-      - -usr/lib/gcc/$CRAFT_ARCH_TRIPLET_BUILD_FOR/6.0.0
-      - -usr/lib/aspell/*
-      - -usr/share/lintian
+      - -usr/include
+      - -usr/lib/*/cmake
+      - -usr/share/ECM
+      - -usr/share/man
     after:
       - imagemagick7
 
   imagemagick7:
     plugin: autotools
-    source: https://imagemagick.org/download/ImageMagick.tar.gz
+    source: https://github.com/ImageMagick/ImageMagick.git
+    source-type: git
+    override-pull: |
+      craftctl default
+
+      git fetch --tags
+
+      LATEST_TAG=$(
+        git tag -l |
+        grep -E '^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$' |
+        sort -V |
+        tail -n1
+      )
+
+      if [ -z "$LATEST_TAG" ]; then
+          echo "No stable ImageMagick release found."
+          exit 1
+      fi
+
+      echo "Building ImageMagick $LATEST_TAG"
+
+      git checkout "$LATEST_TAG"
     autotools-configure-parameters:
       - "--enable-shared"
       - "--disable-installed"
@@ -101,7 +128,17 @@ parts:
       - "--with-jxl=yes"
       - "--with-fftw=no"
       - "--with-freetype=yes"
+      - "--with-x=no"
       - "--prefix=/usr"
+    # Workaround for the KDE Core24 SDK: its GCC toolchain is missing
+    # some compiler support files (e.g. crtbeginS.o and libgcc.a).
+    # Explicitly point GCC to the system toolchain to ensure successful linking.
+    # Revisit this workaround if the SDK updates its bundled GCC toolchain.
+    build-environment:
+      - CC: "gcc -B/usr/lib/gcc/$CRAFT_ARCH_TRIPLET_BUILD_FOR/13/"
+      - CFLAGS: "${CFLAGS:-}"
+      - CXXFLAGS: "${CXXFLAGS:-} -B/usr/lib/gcc/$CRAFT_ARCH_TRIPLET_BUILD_FOR/13/"
+      - LDFLAGS: "${LDFLAGS:-} -L/usr/lib/gcc/$CRAFT_ARCH_TRIPLET_BUILD_FOR/13/ -L/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/"
     build-packages:
       - libffi-dev
       - zlib1g-dev
@@ -119,15 +156,12 @@ parts:
       - libxml2-dev
       - liblqr-1-0-dev
       - libraw-dev
-      - libimath-dev
       - libopenexr-dev
       - libdeflate-dev
       - libraqm-dev
       - libjxl-dev
       - libx265-dev
     stage-packages:
-      - libffi8
-      - zlib1g
       - liblcms2-2
       - libtiff6
       - libopenjp2-7
@@ -135,11 +169,9 @@ parts:
       - libde265-0
       - libheif1
       - libgif7
-      - libfontconfig1
       - libdjvulibre21
       - libgs10
       - libwmf0.2-7
-      - libxml2
       - liblqr-1-0
       - libraw23
       - libopenexr-3-1-30
@@ -152,8 +184,6 @@ parts:
       - libheif-plugin-libde265
       - libheif-plugin-x265
       - libjxl0.7
-      - libicu74
-      - libicu-dev
 
   cleanup:
     after:
@@ -167,12 +197,12 @@ parts:
     override-prime: |
       set -eux
 
-      for snap in "core24" "kf6-core24"; do
-        cd "/snap/$snap/current"
-        find . \( -type f -o -type l ! -xtype d \) -print \
-            | sed 's|^./|/root/prime/|' \
-            | xargs -r rm -f
-      done
+      rm -rf $SNAPCRAFT_PRIME/usr/share/doc
+      rm -rf $SNAPCRAFT_PRIME/usr/share/gtk-doc
+      rm -rf $SNAPCRAFT_PRIME/usr/lib/pkgconfig
+
+      rm -f $SNAPCRAFT_PRIME/usr/lib/*/libhwy_contrib*
+      rm -f $SNAPCRAFT_PRIME/usr/lib/*/libhwy_test*
 
       # Remove ImageMagick-7 unnecessary files:
       rm -f $SNAPCRAFT_PRIME/usr/bin/animate

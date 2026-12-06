@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -43,6 +43,9 @@
 #include "pixtreewidget.h"
 #include "mylabelpreviewer.h"
 #include "cachingsystem.h"
+#ifndef DISABLE_CHECK_UPDATES
+#include "updatechecker.h"
+#endif
 #include "magickdefine.h"
 
 class QDropEvent;
@@ -62,7 +65,7 @@ private:
     void setupMenu();
     void createContextMenu();
     void addContextMenuSeparator();
-    QStringList loadDirectoryFiles(const QString &directory, const QStringList &readableFiltersList, const QDirIterator::IteratorFlag &flag);
+    void loadDirectoryFiles(const QString &directory, const QStringList &readableFiltersList, const QDirIterator::IteratorFlag &flag);
     void loadFiles(QStringList fileNames);
     void setFileInList(QString fileName);
     bool checkDuplicates(QStringList fileNames, int e);
@@ -82,6 +85,9 @@ private:
     void checkVersion();
 
     void saveSettings();    // This method is called when the program is closed
+#ifndef DISABLE_CHECK_UPDATES
+    void showUpdateDialog();
+#endif
 
     QString renameFileNameOnPrefixSuffix(QString oldFileName);
     QString renameFileNameOnProgressiveN(QString oldFileName);
@@ -91,6 +97,10 @@ private:
 
     Converter *convertThread;
     DialogConversionStatus *dlgCStatus;
+#ifndef DISABLE_CHECK_UPDATES
+    UpdateChecker *updateChecker;
+#endif
+
     int curr_index;             // Indice dell'immagine che si sta processando dalla lista iAList
 
     int m_jpgQuality;             // Imposta la qualità jpg anche nel file ini
@@ -163,7 +173,11 @@ private slots:
 
     void openPaypalLink();
 
+#ifndef DISABLE_CHECK_UPDATES
     void checkForUpdates();
+    void manualCheckForUpdate();
+    void updateAvailable(const bool &isAvailable);
+#endif
     void bugReport();
     void onlineHelp();
 

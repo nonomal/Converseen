@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 #include <QList>
 #include <QDesktopServices>
 #include <QUrl>
+#include <QScrollBar>
 #include "dialogconversionstatus.h"
 
 DialogConversionStatus::DialogConversionStatus(QWidget *parent) :
@@ -71,6 +72,11 @@ void DialogConversionStatus::setup(int n_images)
 
 void DialogConversionStatus::conversionStatus(int conv_status, QString fileName)
 {
+    QScrollBar *sb = treeWidget->verticalScrollBar();
+
+    bool wasAtBottom =
+        sb->value() == sb->maximum();
+
     QTreeWidgetItem *item = new QTreeWidgetItem(treeWidget);
 
     if (conv_status == 1)
@@ -78,6 +84,9 @@ void DialogConversionStatus::conversionStatus(int conv_status, QString fileName)
 
     item->setText(0, fileName);
     item->setText(1, m_msg);
+
+    if (wasAtBottom)
+        treeWidget->scrollToBottom();
 }
 
 void DialogConversionStatus::counter(int conv_status)
@@ -113,6 +122,7 @@ void DialogConversionStatus::abort()
 void DialogConversionStatus::resetButtons()
 {
     pushClose->setEnabled(true);
+    pushClose->setFocus();
     pushAbort->setEnabled(false);
 }
 

@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@
 
 #include <QObject>
 #include <QSettings>
+#include <QDir>
 
 class IniSettings : public QObject
 {
@@ -35,6 +36,7 @@ public:
 
     static void init();
 
+    static bool isDirWritable(const QDir &dir);
     static QString outputDir();
     static QByteArray windowGeometry();
     static int latestWrittenFormatIndex();

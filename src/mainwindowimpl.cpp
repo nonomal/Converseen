@@ -2,7 +2,7 @@
 * This file is part of Converseen, an open-source batch image converter
 * and resizer.
 *
-* (C) Francesco Mondello 2009 - 2025
+* (C) Francesco Mondello 2009 - 2026
 *
 * This program is free software: you can redistribute it and/or modify
 * it under the terms of the GNU General Public License as published by
@@ -24,16 +24,21 @@
 #include <QColorDialog>
 #include <QTimer>
 #include <QStyleFactory>
+#include <QImageReader>
+#include <QtConcurrent>
+#include <QFutureWatcher>
+#include <QProgressDialog>
 #include <string>
-#include <iostream>
 #include "mainwindowimpl.h"
 #include "dialogoptions.h"
 #include "dialoginfo.h"
 #include "formats.h"
 #include "inisettings.h"
 #include "sizeutil.h"
-#include "updatechecker.h"
 #include "dialogmultipageeditor.h"
+#ifndef DISABLE_CHECK_UPDATES
+#include "dialogshowupdatemsg.h"
+#endif
 #include "globals.h"
 
 using namespace Magick;
@@ -47,6 +52,9 @@ MainWindowImpl::MainWindowImpl(QWidget * parent)
     iAList = new QList<ImageAttributes>;
     convertThread = new Converter(this);
     dlgCStatus = new DialogConversionStatus(this);
+#ifndef DISABLE_CHECK_UPDATES
+    updateChecker = new UpdateChecker();
+#endif
 
     CachingSystem::init();
 
@@ -80,10 +88,9 @@ MainWindowImpl::MainWindowImpl(QWidget * parent)
     connect(labelPreview, SIGNAL(previewReady(int, int, double, double)), this, SLOT(showImageInformations(int, int, double, double)));
 
     connect(checkRelative, SIGNAL(stateChanged(int)), this, SLOT(setRelativeSizeCheckboxes(int)));
-    /*connect(radioOverwriteAsk, SIGNAL(clicked()), this, SLOT(setOverwriteStatus()));
-    connect(radioSkipExisting, SIGNAL(clicked()), this, SLOT(setOverwriteStatus()));
-    connect(radioOverwriteExisting, SIGNAL(clicked()), this, SLOT(setOverwriteStatus()));*/
-    //connect(radioOverwriteExisting, SIGNAL(stateChanged(int)), this, SLOT(setOverwriteStatus(int)));
+#ifndef DISABLE_CHECK_UPDATES
+    connect(updateChecker, SIGNAL(updateAvailable(bool)), this, SLOT(updateAvailable(bool)));
+#endif
 
     createActions();
     setupMenu();
@@ -100,14 +107,25 @@ MainWindowImpl::MainWindowImpl(QWidget * parent)
     treeWidget->setContextMenuPolicy(Qt::CustomContextMenu);
     createContextMenu();
 
-
     loadOptions();
 
     resetDisplays();
 
-    if (IniSettings::isAutoChechUpdates()) {
-        checkForUpdates();
+    spin_resX->setValue(0);
+    spin_resY->setValue(0);
+
+    if (comboResizeValues->currentText() == "%") {
+        spin_geoWidth->setValue(100);
+        spin_geoHeight->setValue(100);
     }
+    if (comboResizeValues->currentText() == "px") {
+        spin_geoWidth->setValue(1);
+        spin_geoHeight->setValue(1);
+    }
+
+#ifndef DISABLE_CHECK_UPDATES
+    checkForUpdates();
+#endif
 
     checkVersion();
 }
@@ -171,7 +189,11 @@ void MainWindowImpl::createActions()
     connect(actionInfo, SIGNAL(triggered()), this, SLOT(about()));
     connect(actionDonatePaypal, SIGNAL(triggered()), this, SLOT(openPaypalLink()));
     connect(actionReportBug, SIGNAL(triggered()), this, SLOT(bugReport()));
-    connect(actionCheckForUpdates, SIGNAL(triggered()), this, SLOT(checkForUpdates()));
+#ifndef DISABLE_CHECK_UPDATES
+    connect(actionCheckForUpdates, SIGNAL(triggered()), this, SLOT(manualCheckForUpdate()));
+#else
+    actionCheckForUpdates->setVisible(false);
+#endif
     connect(actionHelp, SIGNAL(triggered()), this, SLOT(onlineHelp()));
 
     // Create first toolbar button
@@ -271,13 +293,13 @@ void MainWindowImpl::openImportDirectoryDialog()
     QString dir = QFileDialog::getExistingDirectory(this, tr("Open Directory"),
                                                     QDir::homePath(),
                                                     QFileDialog::ShowDirsOnly
-                                                    | QFileDialog::DontResolveSymlinks);
+                                                        | QFileDialog::DontResolveSymlinks);
 
     if (!dir.isNull()) {
         int ret = QMessageBox::question(this, QApplication::applicationName(),
-                                       tr("Do you want to import subfolders as well?"),
-                                       QMessageBox::Yes | QMessageBox::No
-                                       | QMessageBox::Cancel);
+                                        tr("Do you want to import subfolders as well?"),
+                                        QMessageBox::Yes | QMessageBox::No
+                                            | QMessageBox::Cancel);
 
         switch (ret) {
         case QMessageBox::Yes:
@@ -292,10 +314,12 @@ void MainWindowImpl::openImportDirectoryDialog()
             return;
         }
 
-        fileNames = loadDirectoryFiles(dir, readableFiltersList, flag);
+        loadDirectoryFiles(dir, readableFiltersList, flag);
+
+        /*fileNames = loadDirectoryFiles(dir, readableFiltersList, flag);
 
         if (!fileNames.isEmpty())
-            loadFiles(fileNames);
+            loadFiles(fileNames);*/
     }
 }
 
@@ -371,26 +395,66 @@ void MainWindowImpl::dropped(QStringList fileNames, QStringList directories)
         }
 
         for (int i = 0; i < directories.count(); i++) {
-            fileNames = loadDirectoryFiles(directories.at(i), readableFiltersList, flag);
-
-            if (!fileNames.isEmpty())
-                loadFiles(fileNames);
+            loadDirectoryFiles(directories.at(i), readableFiltersList, flag);
         }
     }
 }
 
-QStringList MainWindowImpl::loadDirectoryFiles(const QString &directory, const QStringList &readableFiltersList, const QDirIterator::IteratorFlag &flag)
+void MainWindowImpl::loadDirectoryFiles(
+    const QString &directory,
+    const QStringList &readableFiltersList,
+    const QDirIterator::IteratorFlag &flag)
 {
-    QStringList fileNames;
-    QDirIterator it(directory, readableFiltersList, QDir::Files, flag);
+    auto *progress = new QProgressDialog(
+        tr("Scanning folders for images..."),
+        QString(),
+        0,
+        0,
+        this);
 
-    while (it.hasNext())
-        fileNames << it.next();
+    progress->setWindowTitle(QApplication::applicationName());
+    progress->setSizeGripEnabled(false);
+    progress->setFixedSize(progress->sizeHint());
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
 
-    if (!fileNames.isEmpty())
-        loadFiles(fileNames);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    progress->show();
 
-    return fileNames;
+    auto *watcher = new QFutureWatcher<QStringList>(this);
+
+    connect(watcher, &QFutureWatcher<QStringList>::finished,
+            this, [this, watcher, progress]()
+            {
+                const QStringList fileNames = watcher->result();
+
+                if (!fileNames.isEmpty())
+                    loadFiles(fileNames);
+
+                progress->close();
+                progress->deleteLater();
+
+                QApplication::restoreOverrideCursor();
+
+                watcher->deleteLater();
+            });
+
+    watcher->setFuture(QtConcurrent::run(
+        [directory, readableFiltersList, flag]()
+        {
+            QStringList fileNames;
+
+            QDirIterator it(directory,
+                            readableFiltersList,
+                            QDir::Files,
+                            flag);
+
+            while (it.hasNext())
+                fileNames << it.next();
+
+            return fileNames;
+        }));
 }
 
 void MainWindowImpl::loadFiles(QStringList fileNames)
@@ -404,21 +468,61 @@ void MainWindowImpl::loadFiles(QStringList fileNames)
         QFileInfo fi(fileNames.at(i));
         ImageAttributes iA;
 
+        int w_data = 0;
+        int h_data = 0;
+        int x_dpi_data = 0;
+        int y_dpi_data = 0;
+
         /* Controlla i doppioni! */
         if (!checkDuplicates(fileNames, i)) {
             Image my_image;
-            my_image.ping(fileNames.at(i).toStdString());
+            //my_image.quiet(true);
+
+            try {
+                my_image.ping(fileNames.at(i).toStdString());
+
+                w_data = my_image.columns();
+                h_data = my_image.rows();
+                x_dpi_data = my_image.xResolution();
+                y_dpi_data = my_image.yResolution();
+            }
+            catch (Error &error) {
+                QString err_read_status = QString("Error in reading image metadata: %1").arg(QString::fromStdString(error.what()));
+                qWarning() << "Read Error: " << err_read_status;
+                if (Formats::isNativeReadable(fileNames.at(i).toUtf8())) {
+                    QImageReader reader(fileNames.at(i));
+                    QSize size = reader.size();
+                    QImage qimg = reader.read();
+
+                    w_data = size.width();
+                    h_data = size.height();
+
+                    int dpiX = qimg.dotsPerMeterX();
+                    int dpiY = qimg.dotsPerMeterY();
+
+                    x_dpi_data = dpiX * 0.0254;
+                    y_dpi_data = dpiY * 0.0254;
+                }
+            }
+            catch( Magick::WarningCoder &warning )
+            {
+                qWarning() << "Read Warning: " << QString("Warning : %1").arg(QString::fromStdString(warning.what()));;
+            }
+            catch( Magick::Warning &warning )
+            {
+                qWarning() << "Read Warning: " << QString("Warning : %1").arg(QString::fromStdString(warning.what()));;
+            }
 
             iA.completeFileName = fileNames.at(i).toUtf8();
             iA.fileName = fi.fileName();
             iA.suffix = fi.suffix();
-            iA.imgSize = QString("%1×%2 px").arg(QString::number(my_image.columns()), QString::number(my_image.rows()));
-            if (my_image.xResolution() == 0 || my_image.yResolution() == 0) {
+            iA.imgSize = QString("%1×%2 px").arg(QString::number(w_data), QString::number(h_data));
+            if (x_dpi_data == 0 || y_dpi_data == 0) {
                 iA.imgRes = tr("n/a");
             } else {
                 iA.imgRes = QString("%1×%2 dpi")
-                                .arg(QString::number(my_image.xResolution()),
-                                     QString::number(my_image.yResolution()));
+                                .arg(QString::number(x_dpi_data),
+                                     QString::number(y_dpi_data));
             }
             iA.size = fi.size();
             iA.path = fi.path();
@@ -455,7 +559,7 @@ void MainWindowImpl::elabora()
                 }
                 else {
                     int ret = QMessageBox::warning(0, tr("Warning"),
-                                                   tr("The output directory doesn't exists! Would you create it?"),
+                                                   tr("The output directory does not exist! Would you like to create it?"),
                                                    QMessageBox::Ok | QMessageBox::Cancel);
 
                     if (ret == QMessageBox::Ok) {
@@ -599,7 +703,7 @@ void MainWindowImpl::convert()
         /*
             For further details:
             http://www.imagemagick.org/script/command-line-options.php#quality
-        **/
+        */
 
         // Compression level 1-100
         if ((out_format == "jpg") || (out_format == "jpeg") || (out_format == "mpeg") || (out_format == "mpg")) {
@@ -611,13 +715,23 @@ void MainWindowImpl::convert()
             quality = m_pngQuality * 10;
         }
 
-        if ((out_format == "webp")) {
+        if (out_format == "webp") {
             quality = m_webPQuality;
 
             // magick, key, value
             magickDefines << MagickDefine("webp", "lossless", (m_isWebPLosslessCompression) ? "true" : "false");
             magickDefines << MagickDefine("webp", "method", QString::number(m_webPCompression));
             magickDefines << MagickDefine("webp", "preprocessing", (m_iskWebPDithering) ? "1" : "0");
+        }
+
+        if (out_format == "avif") {
+            // ImageMagick maybe maps quality=100 to lossless (?) AVIF.
+            // Recent libaom versions reject the default chroma delta-q
+            // configuration in this mode.
+
+            quality = 99;
+            magickDefines << MagickDefine("avif", "speed", "6");
+            magickDefines << MagickDefine("heic", "chroma", "420");
         }
 
         convertThread->setInputPicture(inputFilename);
@@ -1116,7 +1230,7 @@ void MainWindowImpl::resetDisplays()
     m_xResolution = 0;
     m_yResolution = 0;
 
-    spin_resX->setValue(0);
+    /*spin_resX->setValue(0);
     spin_resY->setValue(0);
 
     if (comboResizeValues->currentText() == "%") {
@@ -1126,7 +1240,7 @@ void MainWindowImpl::resetDisplays()
     if (comboResizeValues->currentText() == "px") {
         spin_geoWidth->setValue(1);
         spin_geoHeight->setValue(1);
-    }
+    }*/
 
     labelType->setText(" - ");
     label_ImageSize->setText(" - ");
@@ -1264,11 +1378,50 @@ void MainWindowImpl::openPaypalLink()
     QDesktopServices::openUrl(QUrl("https://converseen.fasterland.net/donate/", QUrl::TolerantMode));
 }
 
+#ifndef DISABLE_CHECK_UPDATES
 void MainWindowImpl::checkForUpdates()
 {
-    UpdateChecker *up = new UpdateChecker();
-    up->checkForUpdates();
+    // Checks for updates at program startup
+    updateChecker->checkForUpdates();
 }
+
+void MainWindowImpl::manualCheckForUpdate()
+{
+    // Checks for updates when manually requested
+    bool update_available = updateChecker->isUpdateAvailable();
+
+    if (update_available) {
+        showUpdateDialog();
+    } else {
+        QString title = QString(tr("No updates available!"));
+        QString text = QString(tr("%1 is already updated to the most recent version."))
+                              .arg(globals::PROGRAM_NAME);
+
+        QMessageBox::information(this, title, text, QMessageBox::Ok, QMessageBox::Ok);
+    }
+}
+
+void MainWindowImpl::updateAvailable(const bool &isAvailable)
+{
+    // Signal received when updates are checked
+    if (isAvailable && IniSettings::isAutoChechUpdates()) {
+        showUpdateDialog();
+    }
+}
+
+void MainWindowImpl::showUpdateDialog()
+{
+    QString caption = QString(tr("New version is available!"));
+    QString message = QString(tr("A new version of %1 is available!\nWould you download it?"))
+                          .arg(globals::PROGRAM_NAME);
+
+    DialogShowUpdateMsg dlg(this, caption, message, IniSettings::isAutoChechUpdates());
+
+    if (dlg.exec()) {
+        QDesktopServices::openUrl(QUrl(DESTINATION_URL, QUrl::TolerantMode));
+    }
+}
+#endif
 
 void MainWindowImpl::bugReport()
 {
